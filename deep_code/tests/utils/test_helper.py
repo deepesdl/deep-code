@@ -23,8 +23,8 @@ def make_dummy_dataset():
 class TestOpenDataset(unittest.TestCase):
     @patch("deep_code.utils.helper.logging.getLogger")
     @patch("deep_code.utils.helper.new_data_store")
-    def test_success_public_store(self, mock_new_store, mock_get_logger):
-        """Should open dataset with the public store on first try."""
+    def test_success_v2_store(self, mock_new_store, mock_get_logger):
+        """Should open dataset with the v2 store on first try."""
         dummy = make_dummy_dataset()
         mock_store = MagicMock()
         mock_store.open_data.return_value = dummy
@@ -36,13 +36,13 @@ class TestOpenDataset(unittest.TestCase):
 
         self.assertIs(result, dummy)
         mock_new_store.assert_called_once_with(
-            "s3", root="deep-esdl-public", storage_options={"anon": True}
+            "file", root="bucket", storage_options={}
         )
         mock_logger.info.assert_any_call(
-            "Attempting to open dataset 'test-id' with configuration: Public store"
+            "Attempting to open dataset 'test-id' with configuration: Team Storage DeepESDL v2"
         )
         mock_logger.info.assert_any_call(
-            "Successfully opened dataset 'test-id' with configuration: Public store"
+            "Successfully opened dataset 'test-id' with configuration: Team Storage DeepESDL v2"
         )
 
     @patch("deep_code.utils.helper.new_data_store")
@@ -50,22 +50,26 @@ class TestOpenDataset(unittest.TestCase):
     def test_open_dataset_success_authenticated_store(
         self, mock_get_logger, mock_new_store
     ):
-        """Test fallback to authenticated store when public store fails."""
+        """Test fallback to v1 when the v2 store fails."""
         mock_store = MagicMock()
-        mock_new_store.side_effect = [Exception("Public store failure"), mock_store]
+        mock_new_store.side_effect = [Exception("v2 store failure"), mock_store]
         mock_store.open_data.return_value = make_dummy_dataset()
 
-        os.environ["S3_USER_STORAGE_BUCKET"] = "mock-bucket"
-        os.environ["S3_USER_STORAGE_KEY"] = "mock-key"
-        os.environ["S3_USER_STORAGE_SECRET"] = "mock-secret"
-
-        ds = open_dataset("my-id", logger=mock_get_logger())
+        with patch.dict(
+            os.environ,
+            {
+                "S3_USER_STORAGE_BUCKET": "mock-bucket",
+                "S3_USER_STORAGE_KEY": "mock-key",
+                "S3_USER_STORAGE_SECRET": "mock-secret",
+            },
+        ):
+            ds = open_dataset("my-id", logger=mock_get_logger())
 
         self.assertIsInstance(ds, xarray.Dataset)
 
         # And new_data_store should have been called twice with exactly these params
         expected_calls = [
-            call("s3", root="deep-esdl-public", storage_options={"anon": True}),
+            call("file", root="bucket", storage_options={}),
             call(
                 "s3",
                 root="mock-bucket",
@@ -81,13 +85,37 @@ class TestOpenDataset(unittest.TestCase):
         # And the logger should have info about both attempts
         logger = mock_get_logger()
         logger.info.assert_any_call(
-            "Attempting to open dataset 'my-id' with configuration: Public store"
+            "Attempting to open dataset 'my-id' with configuration: Team Storage DeepESDL v2"
         )
         logger.info.assert_any_call(
-            "Attempting to open dataset 'my-id' with configuration: Authenticated store"
+            "Attempting to open dataset 'my-id' with configuration: Team Storage DeepESDL v1"
         )
         logger.info.assert_any_call(
-            "Successfully opened dataset 'my-id' with configuration: Authenticated store"
+            "Successfully opened dataset 'my-id' with configuration: Team Storage DeepESDL v1"
+        )
+
+    @patch("deep_code.utils.helper.new_data_store")
+    def test_falls_back_to_public_store(self, mock_new_store):
+        dummy = make_dummy_dataset()
+        mock_store = MagicMock()
+        mock_store.open_data.return_value = dummy
+        mock_new_store.side_effect = [
+            OSError("v2 failed"),
+            OSError("v1 failed"),
+            mock_store,
+        ]
+
+        with patch.dict(os.environ, {}, clear=True):
+            result = open_dataset("test-id", calc_filesizes=False)
+
+        self.assertIs(result, dummy)
+        self.assertEqual(
+            mock_new_store.call_args_list,
+            [
+                call("file", root="bucket", storage_options={}),
+                call("s3", root="deep-esdl-public", storage_options={"anon": False}),
+                call("s3", root="deep-esdl-public", storage_options={"anon": True}),
+            ],
         )
 
     @patch("deep_code.utils.helper.logging.getLogger")
@@ -95,16 +123,17 @@ class TestOpenDataset(unittest.TestCase):
     def test_all_stores_fail_raises(self, mock_new_store, mock_get_logger):
         """Should raise ValueError if all stores fail."""
         mock_new_store.side_effect = Exception("fail")
-        os.environ["S3_USER_STORAGE_BUCKET"] = "user-bucket"
-        os.environ["S3_USER_STORAGE_KEY"] = "key"
-        os.environ["S3_USER_STORAGE_SECRET"] = "secret"
         mock_logger = MagicMock()
         mock_get_logger.return_value = mock_logger
 
         with self.assertRaises(ValueError) as ctx:
             open_dataset("test-id")
         msg = str(ctx.exception)
-        self.assertIn("Tried configurations: Public store, Authenticated store", msg)
+        self.assertIn(
+            "Tried configurations: Team Storage DeepESDL v2, "
+            "Team Storage DeepESDL v1, Public store",
+            msg,
+        )
         self.assertIn("Last error: fail", msg)
 
     @patch("deep_code.utils.helper.logging.getLogger")
@@ -151,10 +180,10 @@ class TestOpenDataset(unittest.TestCase):
 
         self.assertIs(result, dummy)
         custom_logger.info.assert_any_call(
-            "Attempting to open dataset 'test-id' with configuration: Public store"
+            "Attempting to open dataset 'test-id' with configuration: Team Storage DeepESDL v2"
         )
         custom_logger.info.assert_any_call(
-            "Successfully opened dataset 'test-id' with configuration: Public store"
+            "Successfully opened dataset 'test-id' with configuration: Team Storage DeepESDL v2"
         )
 
     @patch("deep_code.utils.helper.new_data_store")
