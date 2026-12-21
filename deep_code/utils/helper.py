@@ -92,15 +92,14 @@ def open_dataset(
     # Default S3 configurations
     default_configs = [
         {
-            "description": "Public store",
+            "description": "Team Storage DeepESDL v2",
             "params": {
-                "storage_type": "s3",
-                "root": root,
-                "storage_options": {"anon": True},
+                "storage_type": "file",
+                "root": "bucket",
             },
         },
         {
-            "description": "Authenticated store",
+            "description": "Team Storage DeepESDL v1",
             "params": {
                 "storage_type": "s3",
                 "root": os.environ.get("S3_USER_STORAGE_BUCKET", root),
@@ -116,6 +115,14 @@ def open_dataset(
                         else {}
                     ),
                 },
+            },
+        },
+        {
+            "description": "Public store",
+            "params": {
+                "storage_type": "s3",
+                "root": root,
+                "storage_options": {"anon": True},
             },
         },
     ]
@@ -136,7 +143,7 @@ def open_dataset(
             store = new_data_store(
                 config["params"]["storage_type"],
                 root=config["params"]["root"],
-                storage_options=config["params"]["storage_options"],
+                storage_options=config["params"].get("storage_options", {}),
             )
             dataset = store.open_data(dataset_id)
             if calc_filesizes:

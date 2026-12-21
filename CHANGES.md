@@ -113,3 +113,7 @@
   - New optional dataset config field `osc_project_contacts` sets the project collection's contacts. OSC requires a contact with role `technical_officer` and an email; `publish` warns if it is missing.
   - The project collection now has `related` links to its themes and declares the contacts extension v0.1.1, as OSC requires.
 - Extra `links` from the workflow config that OSC does not allow on experiment records (`root`, `parent`, `child` or `related` links whose type is not `application/json`) are now added to the workflow record only.
+
+## Changes in 0.2.1 (in progress)
+
+- Migrate to DeepESDL v2 and include the `"file"` data store with `root="bucket"` in the list of checked data stores used for accessing datacubes.
